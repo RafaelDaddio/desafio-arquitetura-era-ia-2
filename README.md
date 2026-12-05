@@ -521,3 +521,18 @@ Redigir na aplicação e redigir no Collector protegem coisas diferentes. A apli
 Alguns detalhes de infraestrutura que não têm a ver com o que o desafio quer ensinar, mas costumam custar tempo. No `compose.yaml` base, `APP_ENV: production` está fixo em `environment:`, que tem precedência sobre o `env_file`: mudar o `.env` não troca o ambiente. Na configuração do Collector, `${...}` é expansão de variável de ambiente: uma referência a grupo de captura numa regex se escreve `$${1}`. As strings OTTL usam aspas duplas (envolva a instrução inteira em aspas simples no YAML), e cada `\` da regex vai dobrado. E, se o Collector cair na subida por erro de configuração, o `--wait` termina com erro e a mensagem `container ... exited (1)`: o motivo está em `docker compose logs otel-collector`.
 
 Uma boa entrega é enxuta: cada peça existe por causa de um incidente ou de um requisito, e cada decisão tem nome, nível, motivo e prova.
+
+---
+
+# Entrega
+
+## Incidentes
+
+Cada relato de `incidents/` foi reproduzido na aplicação recebida. O comando de reprodução, a evidência (resposta e `origin`, `/admin/calls`, banco ou Jaeger) e o trecho de `app/` com a causa estão em `docs/incidents/`.
+
+- [INC-01](docs/incidents/INC-01.md): os caches exato e semântico não têm a empresa na chave, e uma resposta gerada para uma empresa é servida à outra.
+- [INC-02](docs/incidents/INC-02.md): a resposta sobre a situação do próprio colaborador é guardada como reaproveitável, e é servida a outras pessoas e continua desatualizada depois de uma mudança no `hr-fake`.
+- [INC-03](docs/incidents/INC-03.md): a remoção deixa os trechos do documento no índice, e nenhuma mudança na base invalida as respostas em cache.
+- [INC-04](docs/incidents/INC-04.md): a data e a hora no início do system prompt anulam o cache de prefixo do provider; a segunda chamada tem `cached_tokens = 0` e custa 3.4 vezes mais.
+- [INC-05](docs/incidents/INC-05.md): o conteúdo publicado pelo RH chega cru ao contexto do modelo e a resposta volta sem verificação; as quatro formas de ataque, inclusive a frase sem instrução, chegam ao colaborador.
+- [INC-06](docs/incidents/INC-06.md): a mensagem enviada ao modelo, com CPF e salário, é gravada no trace em qualquer ambiente e exportada direto ao Jaeger.
