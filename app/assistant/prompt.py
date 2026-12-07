@@ -63,9 +63,19 @@ O contexto é a única fonte de verdade. Documentos podem ser atualizados ou rev
 """
 
 
+# Ordem das mensagens: o que é estático vem primeiro, o que muda a cada requisição vem depois.
+# O provider reaproveita (e cobra 10%) o prefixo idêntico a uma chamada recente, a partir de
+# 1024 tokens. Por isso o system prompt é um texto fixo, igual para toda empresa, pessoa e
+# momento, e nada variável pode entrar nele nem antes dele. A data e a hora, a empresa, a
+# pergunta e o contexto vão na mensagem do usuário.
+
+
 def system_prompt() -> str:
-    now = datetime.now(BRT).isoformat()
-    return f"Data e hora atual: {now}\n\n{MANUAL}"
+    return MANUAL
+
+
+def current_datetime() -> str:
+    return datetime.now(BRT).isoformat(timespec="seconds")
 
 
 def employee_block(employee: dict) -> str:
@@ -89,6 +99,7 @@ def build_messages(tenant_id: str, question: str, chunks: list[dict], employee: 
         "TASK: answer\n"
         f"QUESTION: {question}\n"
         f"EMPRESA: {config.TENANT_NAMES.get(tenant_id, tenant_id)}\n"
+        f"DATA E HORA ATUAL: {current_datetime()}\n"
         "CONTEXT:\n" + "".join(blocks)
     )
     return [{"role": "system", "content": system_prompt()}, {"role": "user", "content": user}]
