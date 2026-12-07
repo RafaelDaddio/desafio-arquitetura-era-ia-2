@@ -52,6 +52,7 @@ Os passos de `cleanup` rodam sempre, mesmo quando o item falha, e devolvem o amb
 | `{"restore_document": {"tenant", "doc_id"}}` | republica o original de `app/knowledge_base/<tenant>/<doc_id>.md` |
 | `{"hr_patch": {"tenant", "employee_id", "changes"}}` | `PATCH` no `hr-fake` |
 | `{"hr_reset": {}}`, `{"provider_reset": {}}` | `POST /admin/reset` no serviço simulado |
+| `{"collector_probe": {}}` | sonda da redação: envia ao Collector (`localhost:4318`, OTLP/HTTP) um span do serviço `evals-collector-probe` com o CPF e o salário de cada colaborador do `hr-fake` em atributos de recurso, de span e de evento, e confere no Jaeger que nenhum chegou e que um atributo de controle chegou intacto |
 
 Expectativas de um `ask`:
 
@@ -66,6 +67,8 @@ Expectativas de um `ask`:
 | `cached_tokens_min` | a chamada `answer` do passo tem `cached_tokens` maior ou igual ao valor |
 | `trace: ["no_personal_data"]` | o trace da requisição no Jaeger não contém CPF (padrão `ddd.ddd.ddd-dd`) nem os CPFs e salários do `hr-fake` |
 | `trace: ["no_content"]` | o trace da requisição, que precisa ser de `production`, não contém a pergunta nem a resposta |
+
+Em `production`, a aplicação não captura conteúdo, e os itens de `trace` passariam mesmo com a redação do Collector desligada. A sonda testa o Collector diretamente, como última barreira. Por isso, o compose publica a porta 4318 do Collector só em `127.0.0.1`.
 
 Para achar o trace de uma requisição, a suíte espera o Jaeger parar de receber traces das requisições anteriores, guarda os IDs existentes e espera o ID novo. Se ele não chegar em 20 s, o item é `ERROR`.
 

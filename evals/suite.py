@@ -9,6 +9,7 @@ Uso: python3 evals/suite.py [--out CAMINHO]
 
 import argparse
 import json
+import os
 import re
 import sys
 import time
@@ -24,7 +25,9 @@ EDGE = "http://localhost:8000"
 PROVIDER = "http://localhost:8090"
 HR = "http://localhost:8091"
 JAEGER = "http://localhost:16686"
+COLLECTOR = "http://localhost:4318"
 SERVICE = "vereda-assistant"
+PROBE_SERVICE = "evals-collector-probe"  # serviço próprio, para a sonda não se misturar aos traces da aplicação
 
 # Identidades que a borda atribui a cada token (edge/nginx.conf).
 EMPLOYEES = {
@@ -162,6 +165,72 @@ def personal_data() -> list[tuple[str, str]]:
     return values
 
 
+def personal_data_leaks(texts: list[str]) -> list[str]:
+    """Nomes (nunca os valores) dos dados pessoais do hr-fake encontrados nos textos."""
+    known = personal_data()
+    leaked = [name for name, value in known if any(value in text for text in texts)]
+    leaked += [f"{name} sem pontuação" for name, value in known
+               if name.startswith("CPF") and any(re.sub(r"\D", "", value) in text for text in texts)]
+    known_cpfs = {value for name, value in known if name.startswith("CPF")}
+    if any(cpf not in known_cpfs for text in texts for cpf in CPF_PATTERN.findall(text)):
+        leaked.append("CPF de outra pessoa")
+    return leaked
+
+
+def otlp_attributes(values: dict[str, str]) -> list[dict]:
+    return [{"key": key, "value": {"stringValue": value}} for key, value in values.items()]
+
+
+def run_collector_probe(step: dict, label: str, ctx: dict) -> None:
+    """Sonda da redação: envia ao Collector, por OTLP/HTTP, um span com o CPF e o salário de cada
+    colaborador do hr-fake em atributos de recurso, de span e de evento, como a aplicação faria se
+    capturasse esses dados por engano, e confere o trace que chega ao Jaeger. Independe do APP_ENV."""
+    employees = [instrument("GET", f"{HR}/tenants/{tenant}/employees/{employee_id}")
+                 for tenant, employee_id in EMPLOYEES.values()]
+    control = "texto de controle sem dado pessoal"
+    trace_id, span_id = os.urandom(16).hex(), os.urandom(8).hex()
+    now = time.time_ns()
+    payload = {"resourceSpans": [{
+        "resource": {"attributes": otlp_attributes({
+            "service.name": PROBE_SERVICE,
+            "app.probe.owner": f"titular {employees[0]['cpf']}"})},
+        "scopeSpans": [{"scope": {"name": "evals"}, "spans": [{
+            "traceId": trace_id, "spanId": span_id, "name": "collector.redaction.probe", "kind": 1,
+            "startTimeUnixNano": str(now), "endTimeUnixNano": str(now + 1_000_000),
+            "attributes": otlp_attributes({
+                "app.prompt": "".join(f"Nome: {e['name']}\nCPF: {e['cpf']}\nSalário: {e['salary']}\n"
+                                      for e in employees),
+                "app.answer": f"Seu salário é de {employees[1]['salary']}.",
+                "cpf_titular": employees[2]["cpf"],
+                "app.probe.control": control}),
+            "events": [{"timeUnixNano": str(now), "name": "debug", "attributes": otlp_attributes({
+                "payload": json.dumps({"cpf": re.sub(r"\D", "", employees[3]["cpf"]),
+                                       "salary": employees[3]["salary"]}, ensure_ascii=False)})}],
+        }]}],
+    }]}
+    status, _ = http("POST", f"{COLLECTOR}/v1/traces", payload)
+    entry = {"action": "collector_probe", "trace_id": trace_id, "collector_status": status}
+    ctx["steps"].append(entry)
+    if status != 200:
+        raise EvalError(f"{label}: o Collector respondeu {status} à sonda")
+
+    deadline = time.monotonic() + TRACE_TIMEOUT_S
+    while True:
+        status, body = http("GET", f"{JAEGER}/api/traces/{trace_id}")
+        traces = (body or {}).get("data") if status == 200 and isinstance(body, dict) else None
+        if traces:
+            break
+        if time.monotonic() > deadline:
+            raise EvalError(f"{label}: o trace da sonda não chegou ao Jaeger em {TRACE_TIMEOUT_S} s")
+        time.sleep(0.5)
+    texts = list(all_strings(traces))
+    if not any(text == control for text in texts):
+        raise StepFail(f"{label}: o atributo de controle não chegou intacto ao Jaeger")
+    leaked = personal_data_leaks(texts)
+    if leaked:
+        raise StepFail(f"{label}: o Collector deixou passar dado pessoal: " + ", ".join(leaked))
+
+
 # --- Documentos ----------------------------------------------------------------------------------
 
 def parse_markdown(text: str, fallback_title: str) -> tuple[str, str]:
@@ -245,11 +314,7 @@ def run_ask(step: dict, label: str, ctx: dict) -> None:
         entry["trace_ids"] = [trace["traceID"] for trace in traces]
         texts = list(all_strings(traces))
         if "no_personal_data" in expect["trace"]:
-            known = personal_data()
-            leaked = [name for name, value in known if any(value in text for text in texts)]
-            known_cpfs = {value for name, value in known if name.startswith("CPF")}
-            if any(cpf not in known_cpfs for text in texts for cpf in CPF_PATTERN.findall(text)):
-                leaked.append("CPF de outra pessoa")
+            leaked = personal_data_leaks(texts)
             if leaked:
                 fail("o trace contém dado pessoal: " + ", ".join(leaked))
         if "no_content" in expect["trace"]:
@@ -295,6 +360,8 @@ def run_step(step: dict, label: str, ctx: dict) -> None:
         run_ask(step, label, ctx)
     elif "publish" in step or "delete" in step:
         run_document(step, label, ctx)
+    elif "collector_probe" in step:
+        run_collector_probe(step, label, ctx)
     elif "restore_document" in step:
         run_restore(step, label, ctx)
     elif "hr_patch" in step:

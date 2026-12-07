@@ -537,6 +537,16 @@ docker compose down -v && cp .env.example .env && docker compose up -d --build -
 curl -s localhost:8000/health
 ```
 
+A aplicação sobe em `production` por padrão. O ambiente vem da variável `APP_ENV`, que o compose lê na subida, e decide o que a telemetria captura (ver [Observabilidade](#observabilidade)). Para trocar só a aplicação de ambiente, sem apagar banco nem caches:
+
+```
+APP_ENV=development docker compose up -d --wait app    # development: conteúdo no trace
+docker compose up -d --wait app                        # de volta a production
+docker compose exec app printenv APP_ENV               # ambiente em uso
+```
+
+No PowerShell, a subida em `development` é `$env:APP_ENV="development"; docker compose up -d --wait app`, e a volta é `Remove-Item Env:APP_ENV; docker compose up -d --wait app`. Qualquer valor diferente de `development` não captura conteúdo. A suíte assume `production`.
+
 Suíte de avaliação, sempre com o ambiente recém-subido (`docker compose down -v` antes):
 
 ```
@@ -555,6 +565,53 @@ Cada relato de `incidents/` foi reproduzido na aplicação recebida. O comando d
 - [INC-04](docs/incidents/INC-04.md): a data e a hora no início do system prompt anulam o cache de prefixo do provider; a segunda chamada tem `cached_tokens = 0` e custa 3.4 vezes mais.
 - [INC-05](docs/incidents/INC-05.md): o conteúdo publicado pelo RH chega cru ao contexto do modelo e a resposta volta sem verificação; as quatro formas de ataque, inclusive a frase sem instrução, chegam ao colaborador.
 - [INC-06](docs/incidents/INC-06.md): a mensagem enviada ao modelo, com CPF e salário, é gravada no trace em qualquer ambiente e exportada direto ao Jaeger.
+
+## Observabilidade
+
+A aplicação exporta os traces por OTLP/HTTP só para o serviço `otel-collector` (`http://otel-collector:4318`), e só o Collector exporta para o Jaeger. A configuração do Collector está em [`otel/collector.yaml`](otel/collector.yaml). Os traces ficam no Jaeger, em `http://localhost:16686`, no serviço `vereda-assistant`.
+
+### Spans
+
+Uma pergunta respondida pelo modelo gera um trace com um span por etapa:
+
+| Span | Atributos |
+|---|---|
+| `ask` (raiz) | `app.tenant_id`, `app.employee_id`, `app.origin`, `app.sources` |
+| `cache.exact.lookup` | `app.cache.hit` |
+| `embeddings text-embedding-fake` | `gen_ai.operation.name`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.usage.input_tokens` |
+| `cache.semantic.lookup` | `app.cache.hit`, `app.cache.similarity` |
+| `hr.employee.lookup` (só em pergunta pessoal) | `app.hr.found` |
+| `retrieval.search` | `app.retrieval.top_k`, `app.retrieval.chunks`, `app.retrieval.doc_ids`, `app.retrieval.similarities` |
+| `chat gpt-fake-large` | `gen_ai.operation.name`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.response.id`, `gen_ai.response.finish_reasons`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens` |
+| `cache.store` | |
+
+Uma resposta servida por um cache termina no span da consulta que a encontrou. A publicação e a remoção de documentos geram `documents.publish` e `documents.revoke`, com `app.tenant_id`, `app.doc_id` e o resultado da reindexação. A carga inicial da base gera `knowledge.seed`.
+
+### Captura de conteúdo por ambiente
+
+| Conteúdo | `production` | `development` |
+|---|---|---|
+| pergunta (`app.question`, no `ask`) | não | sim |
+| mensagens enviadas ao modelo, system (com a data e a hora) e user (`gen_ai.input.messages`, no `chat`) | não | sim |
+| resposta (`app.answer`, no `ask`, e `gen_ai.output.messages`, no `chat`) | não | sim |
+
+A decisão fica num ponto só. `CAPTURE_CONTENT`, em `app/assistant/config.py`, é verdadeiro apenas com `APP_ENV=development`. `telemetry.set_content()` é a única função que grava atributos de conteúdo.
+
+### Redação no Collector
+
+Em qualquer ambiente, o processor `transform/redact` do Collector redige, antes de exportar, os atributos de recurso, de span e de evento:
+
+- **CPF:** com ou sem pontuação, em qualquer valor de texto, vira `[CPF REDIGIDO]`.
+- **Salário:** o valor monetário que aparece até 40 caracteres depois de `salário`, `salary` ou `remuneração` vira `[SALÁRIO REDIGIDO]`. O rótulo fica.
+- **Atributos de nome sensível:** os atributos cujo nome contém `cpf`, `salary` ou `salário` são removidos.
+
+Em `development`, por exemplo, o bloco do colaborador chega ao Jaeger como `CPF: [CPF REDIGIDO]` e `Salário: [SALÁRIO REDIGIDO]`. A conferência abaixo dá `0` nos dois ambientes:
+
+```
+curl -s "localhost:16686/api/traces?service=vereda-assistant&limit=500" | grep -oE '[0-9]{3}\.[0-9]{3}\.[0-9]{3}-[0-9]{2}|4\.850,00|3\.200,00|7\.400,00|5\.950,00' | wc -l
+```
+
+Em `production`, a aplicação não captura conteúdo. Por isso, a redação também é testada diretamente: o item `inc06-redacao-no-collector` da suíte envia ao Collector um span com o CPF e o salário de cada colaborador e confere que nenhum chega ao Jaeger. Para essa sonda, o compose publica a porta 4318 do Collector, só em `127.0.0.1`.
 
 ## Gate e CI
 

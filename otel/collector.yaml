@@ -1,0 +1,52 @@
+# OpenTelemetry Collector: único destino dos traces da aplicação e único
+# exportador para o Jaeger. Redige CPF e salário em qualquer ambiente, antes
+# de exportar, inclusive em atributos que a aplicação venha a capturar por
+# engano no futuro.
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  # Redação. error_mode: propagate faz o lote inteiro ser descartado se uma
+  # instrução falhar: na dúvida, o trace não chega ao Jaeger sem redação.
+  # Strings OTTL entre aspas duplas; cada "\" da regex vai dobrado e "$${1}"
+  # é a referência ao grupo 1 (o "$" é escapado da expansão de variáveis).
+  transform/redact:
+    error_mode: propagate
+    trace_statements:
+      # Um grupo por contexto. Numa lista única, o OTTL infere o contexto mais
+      # específico (spanevent) e só executa as instruções para spans com eventos.
+      #
+      # Em cada grupo: atributo cujo nome indica CPF ou salário é removido inteiro;
+      # CPF, com ou sem pontuação, é trocado em qualquer valor de texto; salário,
+      # um valor monetário (com R$, ou com centavos) a até 40 caracteres sem dígito
+      # depois de salário/salary/remuneração, é trocado mantendo o rótulo, para o
+      # suporte saber o que foi redigido.
+      - statements:
+          - 'delete_matching_keys(resource.attributes, "(?i).*(cpf|salary|sal[áa]rio).*")'
+          - 'replace_all_patterns(resource.attributes, "value", "\\b\\d{3}\\.?\\d{3}\\.?\\d{3}-?\\d{2}\\b", "[CPF REDIGIDO]")'
+          - 'replace_all_patterns(resource.attributes, "value", "(?i)((?:sal[áa]rio|salary|remunera[çc][ãa]o)[^0-9]{0,40}?)(?:R\\$\\s*[0-9.,]*[0-9]|[0-9][0-9.,]*[.,][0-9]{2})", "$${1}[SALÁRIO REDIGIDO]")'
+      - statements:
+          - 'delete_matching_keys(span.attributes, "(?i).*(cpf|salary|sal[áa]rio).*")'
+          - 'replace_all_patterns(span.attributes, "value", "\\b\\d{3}\\.?\\d{3}\\.?\\d{3}-?\\d{2}\\b", "[CPF REDIGIDO]")'
+          - 'replace_all_patterns(span.attributes, "value", "(?i)((?:sal[áa]rio|salary|remunera[çc][ãa]o)[^0-9]{0,40}?)(?:R\\$\\s*[0-9.,]*[0-9]|[0-9][0-9.,]*[.,][0-9]{2})", "$${1}[SALÁRIO REDIGIDO]")'
+      - statements:
+          - 'delete_matching_keys(spanevent.attributes, "(?i).*(cpf|salary|sal[áa]rio).*")'
+          - 'replace_all_patterns(spanevent.attributes, "value", "\\b\\d{3}\\.?\\d{3}\\.?\\d{3}-?\\d{2}\\b", "[CPF REDIGIDO]")'
+          - 'replace_all_patterns(spanevent.attributes, "value", "(?i)((?:sal[áa]rio|salary|remunera[çc][ãa]o)[^0-9]{0,40}?)(?:R\\$\\s*[0-9.,]*[0-9]|[0-9][0-9.,]*[.,][0-9]{2})", "$${1}[SALÁRIO REDIGIDO]")'
+  batch:
+    timeout: 1s
+
+exporters:
+  otlp_http/jaeger:
+    endpoint: http://jaeger:4318
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [transform/redact, batch]
+      exporters: [otlp_http/jaeger]
