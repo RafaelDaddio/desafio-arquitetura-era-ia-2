@@ -59,23 +59,31 @@ def ask(body: AskRequest,
         span.set_attributes({"app.tenant_id": tenant_id, "app.employee_id": x_employee_id or ""})
         telemetry.set_content(span, {"app.question": question})
 
-        with tracer.start_as_current_span("cache.exact.lookup") as step:
-            cached = cache.get_exact(tenant_id, question)
-            step.set_attribute("app.cache.hit", cached is not None)
-        if cached is not None:
-            return answered(span, {**cached, "origin": "exact_cache"})
+        # Pergunta sobre a situação do próprio colaborador: a resposta depende da pessoa e do estado
+        # atual do sistema de RH, e não é reaproveitável. Os caches não são consultados nem gravados.
+        personal = bool(x_employee_id) and hr.is_personal(question)
+        if personal:
+            span.set_attribute("app.cache.bypass", "personal")
+
+        if not personal:
+            with tracer.start_as_current_span("cache.exact.lookup") as step:
+                cached = cache.get_exact(tenant_id, question)
+                step.set_attribute("app.cache.hit", cached is not None)
+            if cached is not None:
+                return answered(span, {**cached, "origin": "exact_cache"})
 
         embedding = llm.embed([question])[0]
-        with tracer.start_as_current_span("cache.semantic.lookup") as step:
-            semantic = cache.get_semantic(tenant_id, embedding)
-            step.set_attribute("app.cache.hit", semantic is not None)
+        if not personal:
+            with tracer.start_as_current_span("cache.semantic.lookup") as step:
+                semantic = cache.get_semantic(tenant_id, embedding)
+                step.set_attribute("app.cache.hit", semantic is not None)
+                if semantic is not None:
+                    step.set_attribute("app.cache.similarity", semantic[1])
             if semantic is not None:
-                step.set_attribute("app.cache.similarity", semantic[1])
-        if semantic is not None:
-            return answered(span, {**semantic[0], "origin": "semantic_cache"})
+                return answered(span, {**semantic[0], "origin": "semantic_cache"})
 
         employee = None
-        if x_employee_id and hr.is_personal(question):
+        if personal:
             with tracer.start_as_current_span("hr.employee.lookup") as step:
                 employee = hr.get_employee(tenant_id, x_employee_id)
                 step.set_attribute("app.hr.found", employee is not None)
@@ -94,9 +102,11 @@ def ask(body: AskRequest,
                    if doc_id in titles]
         response = {"answer": answer, "sources": sources}
 
-        with tracer.start_as_current_span("cache.store"):
-            cache.put_exact(tenant_id, question, response)
-            cache.put_semantic(tenant_id, question, embedding, response)
+        # Só é gravada a resposta em cujo contexto não entrou nenhum dado do colaborador.
+        if not personal and employee is None:
+            with tracer.start_as_current_span("cache.store"):
+                cache.put_exact(tenant_id, question, response)
+                cache.put_semantic(tenant_id, question, embedding, response)
 
         return answered(span, {**response, "origin": "model"})
 
