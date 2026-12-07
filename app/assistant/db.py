@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS chunks (
 
 CREATE TABLE IF NOT EXISTS answer_cache (
     cache_key  TEXT PRIMARY KEY,
+    tenant_id  TEXT NOT NULL,
     question   TEXT NOT NULL,
     response   JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -37,11 +38,17 @@ CREATE TABLE IF NOT EXISTS answer_cache (
 
 CREATE TABLE IF NOT EXISTS semantic_cache (
     id         BIGSERIAL PRIMARY KEY,
+    tenant_id  TEXT NOT NULL,
     question   TEXT NOT NULL,
     embedding  VECTOR({config.EMBEDDING_DIMENSIONS}) NOT NULL,
     response   JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Caches criados antes da empresa entrar na chave: as linhas antigas ficam com tenant_id NULL,
+-- não casam com nenhuma consulta e nunca são servidas.
+ALTER TABLE answer_cache ADD COLUMN IF NOT EXISTS tenant_id TEXT;
+ALTER TABLE semantic_cache ADD COLUMN IF NOT EXISTS tenant_id TEXT;
 """
 
 

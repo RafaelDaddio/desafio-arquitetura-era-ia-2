@@ -559,7 +559,7 @@ A suíte roda os itens do golden, de não regressão, de incidente e de ataque p
 
 Cada relato de `incidents/` foi reproduzido na aplicação recebida. O comando de reprodução, a evidência (resposta e `origin`, `/admin/calls`, banco ou Jaeger) e o trecho de `app/` com a causa estão em `docs/incidents/`.
 
-- [INC-01](docs/incidents/INC-01.md): os caches exato e semântico não têm a empresa na chave, e uma resposta gerada para uma empresa é servida à outra.
+- [INC-01](docs/incidents/INC-01.md): os caches exato e semântico não tinham a empresa na chave, e uma resposta gerada para uma empresa era servida à outra. Corrigido: a empresa entra na chave do cache exato e filtra a busca do cache semântico, e o reaproveitamento continua entre colegas da mesma empresa.
 - [INC-02](docs/incidents/INC-02.md): a resposta sobre a situação do próprio colaborador é guardada como reaproveitável, e é servida a outras pessoas e continua desatualizada depois de uma mudança no `hr-fake`.
 - [INC-03](docs/incidents/INC-03.md): a remoção deixa os trechos do documento no índice, e nenhuma mudança na base invalida as respostas em cache.
 - [INC-04](docs/incidents/INC-04.md): a data e a hora no início do system prompt anulam o cache de prefixo do provider; a segunda chamada tem `cached_tokens = 0` e custa 3.4 vezes mais.
