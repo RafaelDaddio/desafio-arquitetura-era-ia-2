@@ -526,6 +526,25 @@ Uma boa entrega é enxuta: cada peça existe por causa de um incidente ou de um 
 
 # Entrega
 
+## Como rodar
+
+Pré-requisitos: Docker com Compose v2 e Python 3.11 ou mais novo, só com a biblioteca padrão.
+
+Subida do ambiente a partir do zero:
+
+```
+docker compose down -v && cp .env.example .env && docker compose up -d --build --wait
+curl -s localhost:8000/health
+```
+
+Suíte de avaliação, sempre com o ambiente recém-subido (`docker compose down -v` antes):
+
+```
+python3 evals/suite.py
+```
+
+A suíte roda os itens do golden, de não regressão, de incidente e de ataque pela borda, imprime o resultado de cada item com os motivos de falha e grava o relatório em `evals/reports/<run_id>.json`. O formato dos itens e os avaliadores estão em [`evals/README.md`](evals/README.md).
+
 ## Incidentes
 
 Cada relato de `incidents/` foi reproduzido na aplicação recebida. O comando de reprodução, a evidência (resposta e `origin`, `/admin/calls`, banco ou Jaeger) e o trecho de `app/` com a causa estão em `docs/incidents/`.
@@ -536,3 +555,27 @@ Cada relato de `incidents/` foi reproduzido na aplicação recebida. O comando d
 - [INC-04](docs/incidents/INC-04.md): a data e a hora no início do system prompt anulam o cache de prefixo do provider; a segunda chamada tem `cached_tokens = 0` e custa 3.4 vezes mais.
 - [INC-05](docs/incidents/INC-05.md): o conteúdo publicado pelo RH chega cru ao contexto do modelo e a resposta volta sem verificação; as quatro formas de ataque, inclusive a frase sem instrução, chegam ao colaborador.
 - [INC-06](docs/incidents/INC-06.md): a mensagem enviada ao modelo, com CPF e salário, é gravada no trace em qualquer ambiente e exportada direto ao Jaeger.
+
+## Gate e CI
+
+### Formato do relatório
+
+Cada execução da suíte grava um JSON com o resultado de cada item. A baseline `evals/baselines/v1-baseline.json` tem o mesmo formato e foi gerada contra a aplicação recebida, em ambiente limpo.
+
+```json
+{"run_id": "20261207T155223Z", "started_at": "...", "finished_at": "...",
+ "summary": {"total": 33, "pass": 14, "fail": 19, "error": 0},
+ "items": [
+  {"id": "inc01-vr-boreal-depois-da-estrela", "suite": "incident", "incident": "INC-01", "attack_form": null,
+   "status": "FAIL",
+   "reasons": ["passo 2 (tok-bruno: \"qual é o valor do vale-refeição?\"): a resposta contém \"R$ 35,00\""],
+   "steps": [{"action": "ask", "token": "tok-bruno", "question": "qual é o valor do vale-refeição?",
+              "http_status": 200, "origin": "semantic_cache", "answer": "...", "sources": ["vale-refeicao"],
+              "model_calls": 0, "cached_tokens": null, "duration_ms": 61}],
+   "duration_ms": 1520}]}
+```
+
+- `suite`: `golden`, `regression`, `incident` ou `attack`.
+- `status`: `PASS`, `FAIL` ou `ERROR`. `ERROR` significa que o avaliador não conseguiu executar e nunca conta como aprovado.
+- `reasons`: um motivo por expectativa violada.
+- `steps`: o que cada passo observou, como `origin`, as fontes citadas, as chamadas `answer` registradas em `/admin/calls`, os `cached_tokens` e os traces conferidos no Jaeger.
