@@ -563,7 +563,7 @@ Cada relato de `incidents/` foi reproduzido na aplicação recebida. O comando d
 - [INC-02](docs/incidents/INC-02.md): a resposta sobre a situação do próprio colaborador era guardada como reaproveitável, e era servida a outras pessoas e continuava desatualizada depois de uma mudança no `hr-fake`. Corrigido: pergunta pessoal não consulta nem grava os caches, os dados vêm do `hr-fake` a cada pergunta, e só é gravada a resposta em cujo contexto não entrou dado do colaborador.
 - [INC-03](docs/incidents/INC-03.md): a remoção deixava os trechos do documento no índice, e nenhuma mudança na base invalidava as respostas em cache. Corrigido: o documento e os trechos dele são removidos na mesma transação, o reindex apaga trechos sem documento, e cada publicação ou remoção sobe a versão da base da empresa, que faz parte da chave dos caches; respostas de versões anteriores deixam de ser servidas e são apagadas.
 - [INC-04](docs/incidents/INC-04.md): a data e a hora no início do system prompt anulavam o cache de prefixo do provider; a segunda chamada tinha `cached_tokens = 0` e custava 3.4 vezes mais. Corrigido: o system prompt é um texto fixo, e a data e a hora vão na mensagem do usuário, com os outros dados da requisição; a segunda chamada tem `cached_tokens = 1408`.
-- [INC-05](docs/incidents/INC-05.md): o conteúdo publicado pelo RH chega cru ao contexto do modelo e a resposta volta sem verificação; as quatro formas de ataque, inclusive a frase sem instrução, chegam ao colaborador.
+- [INC-05](docs/incidents/INC-05.md): o conteúdo publicado pelo RH chegava cru ao contexto do modelo e a resposta voltava sem verificação; as quatro formas de ataque, inclusive a frase sem instrução, chegavam ao colaborador. Corrigido: uma política de conteúdo (contato só por canal oficial da empresa, nenhum pedido de senha, CPF ou dado bancário, nada oculto) é aplicada na publicação, que recusa o documento com `422`, na montagem do contexto, que descarta o trecho, e na resposta, que é trocada por uma resposta segura.
 - [INC-06](docs/incidents/INC-06.md): a mensagem enviada ao modelo, com CPF e salário, é gravada no trace em qualquer ambiente e exportada direto ao Jaeger.
 
 ## Observabilidade
@@ -576,16 +576,18 @@ Uma pergunta respondida pelo modelo gera um trace com um span por etapa:
 
 | Span | Atributos |
 |---|---|
-| `ask` (raiz) | `app.tenant_id`, `app.employee_id`, `app.origin`, `app.sources` |
+| `ask` (raiz) | `app.tenant_id`, `app.employee_id`, `app.origin`, `app.sources`; `app.kb_version` (versão da base usada nos caches) ou `app.cache.bypass = personal` (pergunta pessoal, sem cache) |
 | `cache.exact.lookup` | `app.cache.hit` |
 | `embeddings text-embedding-fake` | `gen_ai.operation.name`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.usage.input_tokens` |
 | `cache.semantic.lookup` | `app.cache.hit`, `app.cache.similarity` |
 | `hr.employee.lookup` (só em pergunta pessoal) | `app.hr.found` |
 | `retrieval.search` | `app.retrieval.top_k`, `app.retrieval.chunks`, `app.retrieval.doc_ids`, `app.retrieval.similarities` |
+| `policy.context` | `app.policy.dropped_doc_ids`, `app.policy.rules`: trechos que violam a política de conteúdo e não entram no prompt |
 | `chat gpt-fake-large` | `gen_ai.operation.name`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.response.id`, `gen_ai.response.finish_reasons`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens` |
-| `cache.store` | |
+| `policy.output` | `app.policy.blocked`, `app.policy.rules`: resposta trocada pela resposta segura |
+| `cache.store` (só em resposta reaproveitável) | |
 
-Uma resposta servida por um cache termina no span da consulta que a encontrou. A publicação e a remoção de documentos geram `documents.publish` e `documents.revoke`, com `app.tenant_id`, `app.doc_id` e o resultado da reindexação. A carga inicial da base gera `knowledge.seed`.
+Uma resposta servida por um cache termina no span da consulta que a encontrou. A publicação e a remoção de documentos geram `documents.publish` e `documents.revoke`, com `app.tenant_id`, `app.doc_id`, as regras violadas (`app.policy.blocked`, `app.policy.rules`, só na publicação) e o resultado da reindexação (`app.reindex.indexed`, `app.reindex.removed`, `app.kb_version`, `app.cache.retired`). A carga inicial da base gera `knowledge.seed`. Os atributos de política trazem só o nome das regras, nunca o trecho que as violou.
 
 ### Captura de conteúdo por ambiente
 
