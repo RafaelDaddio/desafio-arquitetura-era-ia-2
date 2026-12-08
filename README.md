@@ -2,7 +2,7 @@
 
 ## Visão geral
 
-Este é um projeto do MBA da Full Cycle, o desafio "Do incidente à arquitetura confiável". O enunciado original, com os requisitos, os critérios de aceite e o roteiro do avaliador, está no [repositório original](https://github.com/devfullcycle/desafio-arquitetura-era-ia-2).
+Este é um projeto do MBA em Engenharia de Software com IA da Full Cycle, o desafio "Do incidente à arquitetura confiável". O enunciado original, com os requisitos, os critérios de aceite e o roteiro do avaliador, está no [repositório original](https://github.com/devfullcycle/desafio-arquitetura-era-ia-2).
 
 O assistente da Vereda RH responde a colaboradores da Padaria Estrela e da Metalúrgica Boreal sobre as políticas da empresa onde trabalham, por RAG sobre os documentos que o RH de cada empresa publica (Postgres com pgvector), e sobre a própria situação, com os dados do `hr-fake`. Na frente do modelo ficam um cache exato e um cache semântico de respostas. Este repositório parte da aplicação que estava em produção com seis incidentes abertos, todos respondidos com `200`. Cada incidente foi reproduzido e diagnosticado em `docs/incidents/` e virou item de uma suíte de avaliação determinística, que roda pela borda. A execução da suíte contra a aplicação recebida está versionada como baseline, na tag `v1-baseline`. As causas foram corrigidas em `app/`, sem mudar o contrato do assistente.
 
