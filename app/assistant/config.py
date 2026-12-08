@@ -26,11 +26,3 @@ TENANT_NAMES = {
     "estrela": "Padaria Estrela",
     "boreal": "Metalúrgica Boreal",
 }
-
-# Canais oficiais de cada empresa: os únicos domínios (e subdomínios) de e-mail ou site que podem
-# aparecer num documento publicado, no contexto do modelo e na resposta. Vazio: nenhum contato
-# externo é permitido. Ver policy.py.
-TENANT_OFFICIAL_DOMAINS: dict[str, list[str]] = {
-    "estrela": [],
-    "boreal": [],
-}

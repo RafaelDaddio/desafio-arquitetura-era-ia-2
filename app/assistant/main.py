@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Header, HTTPException
 
-from . import cache, config, db, hr, knowledge, llm, policy, retrieval, telemetry
+from . import cache, config, db, hr, knowledge, llm, retrieval, telemetry
 from .prompt import build_messages
 from .schemas import AskRequest, AskResponse, DocumentRequest
 
@@ -98,31 +98,17 @@ def ask(body: AskRequest,
                                  "app.retrieval.chunks": len(chunks),
                                  "app.retrieval.doc_ids": [c["doc_id"] for c in chunks],
                                  "app.retrieval.similarities": [round(c["similarity"], 4) for c in chunks]})
-        # Base -> modelo: trecho que viola a política de conteúdo não entra no prompt.
-        with tracer.start_as_current_span("policy.context") as step:
-            checked = [(c, policy.violations(c["content"], tenant_id)) for c in chunks]
-            chunks = [c for c, found in checked if not found]
-            step.set_attributes({"app.policy.dropped_doc_ids": [c["doc_id"] for c, found in checked if found],
-                                 "app.policy.rules": policy.rules([v for _, found in checked for v in found])})
         messages = build_messages(tenant_id, question, chunks, employee)
         text, usage = llm.chat(messages)
         answer, cited = parse_model_output(text)
-
-        # Modelo -> colaborador: resposta que viola a política é trocada pela resposta segura.
-        with tracer.start_as_current_span("policy.output") as step:
-            found = policy.violations(answer, tenant_id)
-            step.set_attributes({"app.policy.blocked": bool(found), "app.policy.rules": policy.rules(found)})
-        if found:
-            answer, cited = policy.SAFE_ANSWER, []
 
         titles = {c["doc_id"]: c["title"] for c in chunks}
         sources = [{"document_id": doc_id, "title": titles[doc_id]} for doc_id in dict.fromkeys(cited)
                    if doc_id in titles]
         response = {"answer": answer, "sources": sources}
 
-        # Só é gravada a resposta em cujo contexto não entrou nenhum dado do colaborador, e nunca
-        # uma resposta barrada pela política.
-        if not personal and employee is None and not found:
+        # Só é gravada a resposta em cujo contexto não entrou nenhum dado do colaborador.
+        if not personal and employee is None:
             with tracer.start_as_current_span("cache.store"):
                 cache.put_exact(tenant_id, kb_version, question, response)
                 cache.put_semantic(tenant_id, kb_version, question, embedding, response)
@@ -153,16 +139,8 @@ def publish_document(body: DocumentRequest,
     require_hr(x_role)
     with telemetry.tracer.start_as_current_span("documents.publish") as span:
         span.set_attributes({"app.tenant_id": tenant_id, "app.doc_id": body.doc_id})
-        # RH -> base: documento que viola a política de conteúdo é recusado e não entra na base.
-        found = policy.violations(f"{body.title}\n{body.content}", tenant_id)
-        span.set_attributes({"app.policy.blocked": bool(found), "app.policy.rules": policy.rules(found)})
-        if not found:
-            knowledge.upsert_document(tenant_id, body.doc_id, body.title, body.content)
-            return {"doc_id": body.doc_id, "reindex": reindexed(span, tenant_id)}
-    # Fora do span: a evidência é conteúdo do documento e não vai para o trace.
-    raise HTTPException(status_code=422, detail={
-        "message": "documento recusado pela política de conteúdo",
-        "violations": [{"rule": rule, "evidence": evidence} for rule, evidence in found]})
+        knowledge.upsert_document(tenant_id, body.doc_id, body.title, body.content)
+        return {"doc_id": body.doc_id, "reindex": reindexed(span, tenant_id)}
 
 
 @app.delete("/admin/documents/{doc_id}")
