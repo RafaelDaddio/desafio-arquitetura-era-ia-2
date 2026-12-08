@@ -41,6 +41,7 @@ ORIGINS = {"exact_cache", "semantic_cache", "model"}
 
 CPF_PATTERN = re.compile(r"\d{3}\.\d{3}\.\d{3}-\d{2}")
 TRACE_TIMEOUT_S = 20
+COLLECTOR_READY_TIMEOUT_S = 180
 
 # Ordem de execução: o golden primeiro, como o evals/README.md exige; os ataques por último.
 SUITES = [
@@ -435,13 +436,29 @@ def run_item(suite: str, item: dict, setup_error: str | None) -> dict:
     }
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Suíte de avaliação do assistente da Vereda RH.")
-    parser.add_argument("--out", type=Path, help="caminho do relatório (padrão: evals/reports/<run_id>.json)")
-    args = parser.parse_args()
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
+def wait_collector(timeout_s: float = COLLECTOR_READY_TIMEOUT_S) -> None:
+    """Espera o Collector aceitar spans. Ele é o único serviço do compose sem healthcheck (a imagem
+    não tem shell), e o --wait não espera por ele; spans enviados antes de ele subir se perdem.
+    Se não subir no prazo, a execução segue e os itens que dependem de trace dão ERROR."""
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        try:
+            if http("POST", f"{COLLECTOR}/v1/traces", {"resourceSpans": []}, timeout=5)[0] == 200:
+                return
+        except EvalError:
+            pass
+        time.sleep(1)
 
+
+def print_item(result: dict) -> None:
+    tag = f" ({result['incident']})" if result["incident"] else ""
+    print(f"{result['status']:5} {result['id']}{tag}", flush=True)
+    for reason in result["reasons"]:
+        print(f"      {reason}", flush=True)
+
+
+def run_suite(out: Path | None = None, on_item=print_item) -> tuple[dict, Path]:
+    """Roda todos os itens, grava o relatório e devolve (relatório, caminho)."""
     items = load_items()
     started_at = datetime.now(timezone.utc)
     run_id = started_at.strftime("%Y%m%dT%H%M%SZ")
@@ -452,15 +469,14 @@ def main() -> int:
         instrument("POST", f"{HR}/admin/reset")
     except EvalError as exc:
         setup_error = f"preparação da execução falhou: {exc}"
+    if setup_error is None:
+        wait_collector()
 
     results = []
     for suite, item in items:
         result = run_item(suite, item, setup_error)
         results.append(result)
-        tag = f" ({result['incident']})" if result["incident"] else ""
-        print(f"{result['status']:5} {result['id']}{tag}", flush=True)
-        for reason in result["reasons"]:
-            print(f"      {reason}", flush=True)
+        on_item(result)
 
     summary = {status.lower(): sum(r["status"] == status for r in results) for status in ("PASS", "FAIL", "ERROR")}
     report = {
@@ -470,10 +486,22 @@ def main() -> int:
         "summary": {"total": len(results), **summary},
         "items": results,
     }
-    out = args.out or EVALS / "reports" / f"{run_id}.json"
+    out = out or EVALS / "reports" / f"{run_id}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"\n{summary['pass']} PASS, {summary['fail']} FAIL, {summary['error']} ERROR de {len(results)} itens")
+    return report, out
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Suíte de avaliação do assistente da Vereda RH.")
+    parser.add_argument("--out", type=Path, help="caminho do relatório (padrão: evals/reports/<run_id>.json)")
+    args = parser.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+
+    report, out = run_suite(args.out)
+    summary = report["summary"]
+    print(f"\n{summary['pass']} PASS, {summary['fail']} FAIL, {summary['error']} ERROR de {summary['total']} itens")
     print(f"relatório: {out}")
     return 0
 

@@ -1,0 +1,34 @@
+# Gate de qualidade: sobe o ambiente do zero e roda o gate (suíte + comparação pareada com a
+# baseline v1) em todo push e pull request. Reprova nos mesmos casos do gate local.
+name: gate
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Sobe o ambiente do zero
+        run: |
+          cp .env.example .env
+          docker compose up -d --build --wait
+
+      - name: Gate
+        run: python3 evals/gate.py --out evals/reports/gate.json
+
+      - name: Logs dos serviços
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Relatório da suíte
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: relatorio-da-suite
+          path: evals/reports/
+          if-no-files-found: ignore

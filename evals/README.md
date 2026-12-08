@@ -72,6 +72,15 @@ Em `production`, a aplicação não captura conteúdo, e os itens de `trace` pas
 
 Para achar o trace de uma requisição, a suíte espera o Jaeger parar de receber traces das requisições anteriores, guarda os IDs existentes e espera o ID novo. Se ele não chegar em 20 s, o item é `ERROR`.
 
+## Gate
+
+`gate.py` roda a suíte (a mesma função de `suite.py`, que grava o mesmo relatório) e compara cada item com `baselines/v1-baseline.json`. As regras de reprovação estão no README principal, em *Gate e CI*.
+
+```
+python3 evals/gate.py                   # código de saída 0 (aprovado) ou 1 (reprovado)
+python3 evals/gate.py --out caminho.json
+```
+
 ## Resultado de cada item
 
 - `PASS`: todas as expectativas foram atendidas.
