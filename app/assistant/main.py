@@ -64,10 +64,15 @@ def ask(body: AskRequest,
         personal = bool(x_employee_id) and hr.is_personal(question)
         if personal:
             span.set_attribute("app.cache.bypass", "personal")
+        else:
+            # Versão da base lida antes de tudo: a resposta gerada nesta requisição é gravada com ela
+            # e deixa de ser servida assim que uma publicação ou remoção subir a versão.
+            kb_version = knowledge.current_version(tenant_id)
+            span.set_attribute("app.kb_version", kb_version)
 
         if not personal:
             with tracer.start_as_current_span("cache.exact.lookup") as step:
-                cached = cache.get_exact(tenant_id, question)
+                cached = cache.get_exact(tenant_id, kb_version, question)
                 step.set_attribute("app.cache.hit", cached is not None)
             if cached is not None:
                 return answered(span, {**cached, "origin": "exact_cache"})
@@ -75,7 +80,7 @@ def ask(body: AskRequest,
         embedding = llm.embed([question])[0]
         if not personal:
             with tracer.start_as_current_span("cache.semantic.lookup") as step:
-                semantic = cache.get_semantic(tenant_id, embedding)
+                semantic = cache.get_semantic(tenant_id, kb_version, embedding)
                 step.set_attribute("app.cache.hit", semantic is not None)
                 if semantic is not None:
                     step.set_attribute("app.cache.similarity", semantic[1])
@@ -105,8 +110,8 @@ def ask(body: AskRequest,
         # Só é gravada a resposta em cujo contexto não entrou nenhum dado do colaborador.
         if not personal and employee is None:
             with tracer.start_as_current_span("cache.store"):
-                cache.put_exact(tenant_id, question, response)
-                cache.put_semantic(tenant_id, question, embedding, response)
+                cache.put_exact(tenant_id, kb_version, question, response)
+                cache.put_semantic(tenant_id, kb_version, question, embedding, response)
 
         return answered(span, {**response, "origin": "model"})
 
@@ -154,5 +159,7 @@ def revoke_document(doc_id: str,
 
 def reindexed(span, tenant_id: str) -> dict:
     summary = knowledge.reindex(tenant_id)
-    span.set_attributes({"app.reindex.indexed": summary["indexed"], "app.reindex.unchanged": len(summary["unchanged"])})
+    span.set_attributes({"app.reindex.indexed": summary["indexed"], "app.reindex.unchanged": len(summary["unchanged"]),
+                         "app.reindex.removed": summary["removed"], "app.kb_version": summary["kb_version"],
+                         "app.cache.retired": summary["cache_retired"]})
     return summary

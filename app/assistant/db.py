@@ -45,10 +45,19 @@ CREATE TABLE IF NOT EXISTS semantic_cache (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Caches criados antes da empresa entrar na chave: as linhas antigas ficam com tenant_id NULL,
--- não casam com nenhuma consulta e nunca são servidas.
+-- Versão da base de cada empresa: incrementada a cada publicação ou remoção, depois do índice
+-- atualizado. As respostas em cache carregam a versão da base que as gerou.
+CREATE TABLE IF NOT EXISTS knowledge_versions (
+    tenant_id TEXT PRIMARY KEY,
+    version   BIGINT NOT NULL
+);
+
+-- Caches criados antes da empresa e da versão da base entrarem na chave: as linhas antigas
+-- ficam com NULL, não casam com nenhuma consulta e nunca são servidas.
 ALTER TABLE answer_cache ADD COLUMN IF NOT EXISTS tenant_id TEXT;
 ALTER TABLE semantic_cache ADD COLUMN IF NOT EXISTS tenant_id TEXT;
+ALTER TABLE answer_cache ADD COLUMN IF NOT EXISTS kb_version BIGINT;
+ALTER TABLE semantic_cache ADD COLUMN IF NOT EXISTS kb_version BIGINT;
 """
 
 

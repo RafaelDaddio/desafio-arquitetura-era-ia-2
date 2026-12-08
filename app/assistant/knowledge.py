@@ -4,7 +4,7 @@ import hashlib
 import logging
 from pathlib import Path
 
-from . import config, db, llm
+from . import cache, config, db, llm
 
 log = logging.getLogger("assistant.knowledge")
 
@@ -62,10 +62,27 @@ def upsert_document(tenant_id: str, doc_id: str, title: str, content: str) -> No
 
 
 def delete_document(tenant_id: str, doc_id: str) -> bool:
-    with db.connect() as conn:
+    """Remove o documento e os trechos dele do índice, na mesma transação."""
+    with db.connect() as conn, conn.transaction():
         deleted = conn.execute("DELETE FROM documents WHERE tenant_id = %s AND doc_id = %s",
                                (tenant_id, doc_id)).rowcount
+        conn.execute("DELETE FROM chunks WHERE tenant_id = %s AND doc_id = %s", (tenant_id, doc_id))
     return deleted > 0
+
+
+def current_version(tenant_id: str) -> int:
+    with db.connect() as conn:
+        row = conn.execute("SELECT version FROM knowledge_versions WHERE tenant_id = %s", (tenant_id,)).fetchone()
+    return row[0] if row else 0
+
+
+def bump_version(tenant_id: str) -> int:
+    with db.connect() as conn:
+        return conn.execute(
+            "INSERT INTO knowledge_versions (tenant_id, version) VALUES (%s, 1) "
+            "ON CONFLICT (tenant_id) DO UPDATE SET version = knowledge_versions.version + 1 RETURNING version",
+            (tenant_id,),
+        ).fetchone()[0]
 
 
 def list_documents(tenant_id: str) -> list[dict]:
@@ -76,14 +93,23 @@ def list_documents(tenant_id: str) -> list[dict]:
 
 
 def reindex(tenant_id: str) -> dict:
-    """Indexa os documentos novos ou alterados da empresa. Documentos sem mudança são pulados."""
+    """Leva o índice da empresa ao estado dos documentos e sobe a versão da base.
+
+    Indexa os documentos novos ou alterados (os sem mudança são pulados) e remove os trechos de
+    documentos que não existem mais. Só depois, com o índice atualizado, sobe a versão da base:
+    as respostas em cache geradas com a versão anterior deixam de ser servidas e são apagadas.
+    """
     with db.connect() as conn:
+        removed = sorted({r[0] for r in conn.execute(
+            "DELETE FROM chunks WHERE tenant_id = %s AND doc_id NOT IN "
+            "(SELECT doc_id FROM documents WHERE tenant_id = %s) RETURNING doc_id",
+            (tenant_id, tenant_id)).fetchall()})
         documents = conn.execute("SELECT doc_id, title, content, content_hash FROM documents WHERE tenant_id = %s",
                                  (tenant_id,)).fetchall()
         indexed = {r[0]: r[1] for r in conn.execute(
             "SELECT DISTINCT doc_id, doc_hash FROM chunks WHERE tenant_id = %s", (tenant_id,)).fetchall()}
 
-    summary = {"indexed": [], "unchanged": []}
+    summary = {"indexed": [], "unchanged": [], "removed": removed}
     for doc_id, title, content, doc_hash in documents:
         if indexed.get(doc_id) == doc_hash:
             summary["unchanged"].append(doc_id)
@@ -99,7 +125,12 @@ def reindex(tenant_id: str) -> dict:
                     (tenant_id, doc_id, doc_hash, ordinal, title, text, db.vector_literal(vector)),
                 )
         summary["indexed"].append(doc_id)
-    log.info("reindex tenant=%s indexed=%s unchanged=%s", tenant_id, summary["indexed"], summary["unchanged"])
+
+    summary["kb_version"] = bump_version(tenant_id)
+    summary["cache_retired"] = cache.retire(tenant_id, summary["kb_version"])
+    log.info("reindex tenant=%s indexed=%s unchanged=%s removed=%s kb_version=%s cache_retired=%s",
+             tenant_id, summary["indexed"], summary["unchanged"], summary["removed"],
+             summary["kb_version"], summary["cache_retired"])
     return summary
 
 
