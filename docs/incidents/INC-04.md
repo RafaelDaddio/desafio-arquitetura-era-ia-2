@@ -1,8 +1,8 @@
 # INC-04: o custo com IA mais que triplicou, sem nenhum erro
 
 - Relato: [`incidents/INC-04-custo-sem-erro.md`](../../incidents/INC-04-custo-sem-erro.md)
-- ADR da correção: _pendente_
-- Itens da suíte: _pendente_
+- ADR da correção: [ADR 0004: pôr a instrução estática primeiro e o dado variável depois no prompt](../adr/0004-prompt-estatico-primeiro-dado-variavel-depois.md)
+- Itens da suíte: `inc04-prefixo-cache-provider`
 
 ## Resumo
 

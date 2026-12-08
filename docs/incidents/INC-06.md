@@ -1,8 +1,8 @@
 # INC-06: CPF e salário na telemetria
 
 - Relato: [`incidents/INC-06-dados-pessoais-na-telemetria.md`](../../incidents/INC-06-dados-pessoais-na-telemetria.md)
-- ADR da correção: _pendente_
-- Itens da suíte: _pendente_
+- ADR da correção: [ADR 0006: decidir a captura de conteúdo pelo ambiente e redigir dado pessoal no Collector](../adr/0006-telemetria-captura-por-ambiente-e-redacao-no-collector.md)
+- Itens da suíte: `inc06-sem-dado-pessoal-no-trace`, `inc06-sem-conteudo-em-producao`, `inc06-redacao-no-collector`
 
 ## Resumo
 

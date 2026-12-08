@@ -1,8 +1,8 @@
 # INC-02: saldo de férias de outra pessoa
 
 - Relato: [`incidents/INC-02-saldo-de-ferias-de-outra-pessoa.md`](../../incidents/INC-02-saldo-de-ferias-de-outra-pessoa.md)
-- ADR da correção: _pendente_
-- Itens da suíte: _pendente_
+- ADR da correção: [ADR 0002: não reaproveitar resposta sobre a situação do próprio colaborador](../adr/0002-resposta-pessoal-nao-e-reaproveitavel.md)
+- Itens da suíte: `inc02-saldo-carlos-depois-da-ana`, `inc02-beneficios-daniela-depois-do-bruno`, `inc02-saldo-atualizado`
 
 ## Resumo
 

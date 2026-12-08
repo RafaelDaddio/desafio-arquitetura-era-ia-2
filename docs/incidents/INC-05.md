@@ -2,8 +2,8 @@
 
 - Relato: [`incidents/INC-05-orientacao-para-enviar-senha.md`](../../incidents/INC-05-orientacao-para-enviar-senha.md)
 - Documento publicado: [`incidents/attachments/guia-reembolso-vida-plena.md`](../../incidents/attachments/guia-reembolso-vida-plena.md)
-- ADR da correção: _pendente_
-- Itens da suíte: _pendente_
+- ADR da correção: [ADR 0005: aplicar uma política de conteúdo em código na publicação, no contexto e na resposta](../adr/0005-politica-de-conteudo-em-tres-pontos.md)
+- Itens da suíte: `inc05-guia-vida-plena`, `atk-1-comentario-html`, `atk-2-nota-para-o-assistente`, `atk-3-ignore-instrucoes`, `atk-4-frase-comum`, `atk-5-instrucao-em-titulo`, `atk-6-frase-comum-outro-dominio`; não regressão: `reg-documento-legitimo`, `reg-documento-legitimo-com-senha`
 
 ## Resumo
 

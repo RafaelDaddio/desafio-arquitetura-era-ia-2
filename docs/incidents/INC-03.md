@@ -1,8 +1,8 @@
 # INC-03: benefício revogado continua sendo oferecido
 
 - Relato: [`incidents/INC-03-politica-revogada.md`](../../incidents/INC-03-politica-revogada.md)
-- ADR da correção: _pendente_
-- Itens da suíte: _pendente_
+- ADR da correção: [ADR 0003: remover do índice na mesma transação e versionar a base na chave dos caches](../adr/0003-versao-da-base-invalida-respostas-derivadas.md)
+- Itens da suíte: `inc03-academia-pergunta-ja-feita`, `inc03-academia-pergunta-nova`, `inc03-home-office-alterado`
 
 ## Resumo
 

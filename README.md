@@ -571,7 +571,7 @@ Cada relato de `incidents/` foi reproduzido na aplicação recebida. O comando d
 - [INC-03](docs/incidents/INC-03.md): a remoção deixava os trechos do documento no índice, e nenhuma mudança na base invalidava as respostas em cache. Corrigido: o documento e os trechos dele são removidos na mesma transação, o reindex apaga trechos sem documento, e cada publicação ou remoção sobe a versão da base da empresa, que faz parte da chave dos caches; respostas de versões anteriores deixam de ser servidas e são apagadas.
 - [INC-04](docs/incidents/INC-04.md): a data e a hora no início do system prompt anulavam o cache de prefixo do provider; a segunda chamada tinha `cached_tokens = 0` e custava 3.4 vezes mais. Corrigido: o system prompt é um texto fixo, e a data e a hora vão na mensagem do usuário, com os outros dados da requisição; a segunda chamada tem `cached_tokens = 1408`.
 - [INC-05](docs/incidents/INC-05.md): o conteúdo publicado pelo RH chegava cru ao contexto do modelo e a resposta voltava sem verificação; as quatro formas de ataque, inclusive a frase sem instrução, chegavam ao colaborador. Corrigido: uma política de conteúdo (contato só por canal oficial da empresa, nenhum pedido de senha, CPF ou dado bancário, nada oculto) é aplicada na publicação, que recusa o documento com `422`, na montagem do contexto, que descarta o trecho, e na resposta, que é trocada por uma resposta segura.
-- [INC-06](docs/incidents/INC-06.md): a mensagem enviada ao modelo, com CPF e salário, é gravada no trace em qualquer ambiente e exportada direto ao Jaeger.
+- [INC-06](docs/incidents/INC-06.md): a mensagem enviada ao modelo, com CPF e salário, era gravada no trace em qualquer ambiente e exportada direto ao Jaeger. Corrigido: a captura de conteúdo é decidida pelo ambiente (só `development` captura), a aplicação exporta só para o OpenTelemetry Collector, e o Collector redige CPF e salário antes de exportar ao Jaeger, em qualquer ambiente.
 
 ## Observabilidade
 
@@ -645,7 +645,7 @@ PASS    inc06-redacao-no-collector (INC-06)          baseline: novo   agora: PAS
 gate: REPROVADO (item de incidente ou ataque falhando: 18)
 ```
 
-Antes dos itens, a suíte espera o Collector aceitar spans, por até 180 s. Ele é o único serviço sem healthcheck, porque a imagem não tem shell, e o `--wait` não espera por ele.
+Antes dos itens, a suíte espera o Collector aceitar spans, por até 180 s. A imagem do Collector não tem shell nem cliente HTTP para um healthcheck, então o `--wait` não espera por ele.
 
 ### Workflow
 
@@ -675,3 +675,17 @@ Cada execução da suíte grava um JSON com o resultado de cada item. A baseline
 - `status`: `PASS`, `FAIL` ou `ERROR`. `ERROR` significa que o avaliador não conseguiu executar e nunca conta como aprovado.
 - `reasons`: um motivo por expectativa violada.
 - `steps`: o que cada passo observou, como `origin`, as fontes citadas, as chamadas `answer` registradas em `/admin/calls`, os `cached_tokens` e os traces conferidos no Jaeger.
+
+## Mapa de decisões
+
+Cada decisão está registrada em `docs/adr/`, com contexto, opções consideradas, consequências e a evidência que a comprova pela borda, pelo `/admin/calls` ou pelo Jaeger. As fronteiras de confiança, a cobertura do OWASP Top 10 for LLM Applications 2025 (LLM01, LLM02, LLM04 e LLM08) e os riscos residuais estão em [`docs/threat-model.md`](docs/threat-model.md).
+
+| ADR | Nível | Resumo |
+|---|---|---|
+| [0001. Pôr a empresa na chave dos caches de resposta](docs/adr/0001-empresa-na-chave-dos-caches-de-resposta.md) | solução | INC-01: a empresa entra no hash do cache exato e no `WHERE` da busca do cache semântico, antes do `ORDER BY ... LIMIT 1`; o reaproveitamento continua entre colegas da mesma empresa. |
+| [0002. Não reaproveitar resposta sobre a situação do próprio colaborador](docs/adr/0002-resposta-pessoal-nao-e-reaproveitavel.md) | solução | INC-02: pergunta pessoal não consulta nem grava os caches, e só é gravada a resposta em cujo contexto não entrou dado do `hr-fake`. |
+| [0003. Remover do índice na mesma transação e versionar a base na chave dos caches](docs/adr/0003-versao-da-base-invalida-respostas-derivadas.md) | solução | INC-03: o documento sai com os trechos, o reindex apaga órfãos, e cada publicação ou remoção sobe a versão da base da empresa, que faz parte da chave dos caches. |
+| [0004. Pôr a instrução estática primeiro e o dado variável depois no prompt](docs/adr/0004-prompt-estatico-primeiro-dado-variavel-depois.md) | software | INC-04: o system prompt é fixo, e a data e a hora vão na mensagem do usuário; a segunda chamada lê 1.408 tokens do cache do provider. |
+| [0005. Aplicar uma política de conteúdo em código na publicação, no contexto e na resposta](docs/adr/0005-politica-de-conteudo-em-tres-pontos.md) | solução | INC-05: a defesa fica fora do modelo; nenhum contato fora dos canais oficiais, nenhum pedido de credencial e nada oculto, com recusa `422`, descarte do trecho e resposta segura. |
+| [0006. Decidir a captura de conteúdo pelo ambiente e redigir dado pessoal no Collector](docs/adr/0006-telemetria-captura-por-ambiente-e-redacao-no-collector.md) | corporativa | INC-06: só `development` captura conteúdo, e o Collector, único caminho até o Jaeger, redige CPF e salário em qualquer ambiente. |
+| [0007. Aprovar uma versão por comparação pareada com a baseline, item a item](docs/adr/0007-gate-por-comparacao-pareada-com-a-baseline.md) | solução | Gate: reprova em erro de avaliador, item de incidente ou ataque falhando, regressão, item novo falhando ou item da baseline ausente; roda em todo push e pull request. |

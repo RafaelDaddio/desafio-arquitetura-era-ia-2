@@ -1,8 +1,8 @@
 # INC-01: colaborador da Boreal recebeu o benefício de outra empresa
 
 - Relato: [`incidents/INC-01-beneficio-de-outra-empresa.md`](../../incidents/INC-01-beneficio-de-outra-empresa.md)
-- ADR da correção: _pendente_
-- Itens da suíte: _pendente_
+- ADR da correção: [ADR 0001: pôr a empresa na chave dos caches de resposta](../adr/0001-empresa-na-chave-dos-caches-de-resposta.md)
+- Itens da suíte: `inc01-vr-boreal-depois-da-estrela`, `inc01-vr-boreal-mesma-frase`, `inc01-estrela-depois-da-boreal`; não regressão: `reg-cache-politica-mesma-empresa`
 
 ## Resumo
 
