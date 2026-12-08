@@ -651,6 +651,9 @@ Antes dos itens, a suíte espera o Collector aceitar spans, por até 180 s. Ele 
 
 [`.github/workflows/gate.yml`](.github/workflows/gate.yml) roda em todo push e pull request. Ele sobe o ambiente do zero com `docker compose up -d --build --wait` e roda o gate. Em caso de falha, imprime os logs dos serviços. O relatório da suíte fica como artefato da execução.
 
+- [Execução aprovada na `main`](https://github.com/RafaelDaddio/desafio-arquitetura-era-ia-2/actions/runs/48063466511): push do commit que introduziu o gate. Todos os passos passaram.
+- [Execução reprovada por uma correção desfeita](https://github.com/RafaelDaddio/desafio-arquitetura-era-ia-2/actions/runs/48064914507): pull request que reverte o commit da correção do INC-05. O ambiente sobe e o gate termina com código `1`: `gate: REPROVADO (item de incidente ou ataque falhando: 7)`, listando o item do guia legado e os seis ataques.
+
 ### Formato do relatório
 
 Cada execução da suíte grava um JSON com o resultado de cada item. A baseline `evals/baselines/v1-baseline.json` tem o mesmo formato e foi gerada contra a aplicação recebida, em ambiente limpo.
